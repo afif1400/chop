@@ -34,6 +34,8 @@ bun run dev
 
 For a production build run `bun run build` and `bun run start`. Restart Electron after changing the main process or preload.
 
+Running from source uses a separate “Chop Dev” profile and the `~/Movies/Chop Dev` library, so it leaves an installed Chop alone. `bun run package:mac -- --dev-app` builds `Chop Dev.app` with its own ID, settings and library. It has no Community feed, export counts or updates.
+
 For development builds, HyperFrames can download its renderer on first export. For link downloads install yt-dlp or use `bun run --cwd apps/desktop setup:downloads` with uv and Python 3.11+. Some sites also require Node.js or restrict downloads.
 
 On macOS, `bun run package:mac` builds an app, a drag-to-Applications DMG and an updater ZIP for the current architecture in `release/`. Packaging also requires uv, CMake and pkg-config. The app bundles FFmpeg, FFprobe, whisper-cli, yt-dlp and an isolated Python runtime. The agent CLIs stay external. See `Chop.app/Contents/Resources/app/media/sources` for the corresponding FFmpeg, x264 and whisper.cpp source archives, licenses and build script. Local packages are ad hoc signed. See [Releasing Chop](docs/releasing.md) for Developer ID signing, notarization and publishing.

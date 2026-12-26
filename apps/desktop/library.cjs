@@ -160,7 +160,7 @@ function register(testing, shareExports) {
   const config = join(app.getPath("userData"), "library.json")
   const fallback = testing
     ? join(app.getPath("userData"), "Test Library")
-    : join(app.getPath("videos"), "Chop")
+    : join(app.getPath("videos"), app.getName())
   let library,
     queue = Promise.resolve()
   function enqueue(task) {

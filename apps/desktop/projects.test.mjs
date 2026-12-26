@@ -510,6 +510,27 @@ test("Claude aliases resolve to the versions the CLI reports", async (t) => {
   )
 })
 
+test("source builds and dev packages never share the installed app's identity", () => {
+  const { appVariant, packageVariant } = require("./variant.cjs")
+  const packaged = { isPackaged: true }
+  const source = appVariant({ isPackaged: false })
+  assert.equal(source.name, "Chop Dev")
+  assert.equal(appVariant(packaged, { variant: "dev" }), source)
+  assert.equal(appVariant(packaged, {}).name, "Chop")
+  assert.deepEqual(packageVariant([]), {
+    name: "Chop",
+    bundleId: "app.chop.desktop",
+    archive: "Chop",
+  })
+  assert.equal(packageVariant(["--release"]), packageVariant([]))
+  // The package records the same marker the app looks for when it opens.
+  const dev = packageVariant(["--", "--dev-app"])
+  assert.equal(dev.bundleId, "app.chop.dev")
+  assert.equal(dev.archive, "Chop-Dev")
+  assert.equal(appVariant(packaged, { variant: dev.variant }), dev)
+  assert.throws(() => packageVariant(["--release", "--dev-app"]), /release/)
+})
+
 test("generated titles keep the folder and never replace a chosen name", async (t) => {
   const { titleFrom, fastModel } = require("./titles.cjs")
   const root = await fs.mkdtemp(join(tmpdir(), "chop-titles-"))

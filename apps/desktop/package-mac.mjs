@@ -20,6 +20,8 @@ import { createRequire } from "node:module"
 const require = createRequire(import.meta.url)
 const root = import.meta.dirname
 const { manifest, asset } = require("./updates.cjs")
+const { packageVariant } = require("./variant.cjs")
+const { name, bundleId, archive, variant } = packageVariant(process.argv)
 const signedRelease = process.argv.includes("--release")
 const version =
   (signedRelease && process.env.CHOP_RELEASE_VERSION) ||
@@ -27,7 +29,10 @@ const version =
 if (!/^\d+\.\d+\.\d+$/.test(version))
   throw Error("Expected a stable Mac version")
 const keychain = process.env.CHOP_SIGNING_KEYCHAIN
-const chopCloud = "https://judicious-kiwi-541.convex.cloud"
+// Chop Dev has no feed and never counts exports.
+const chopCloud = variant
+  ? undefined
+  : "https://judicious-kiwi-541.convex.cloud"
 const profile = process.env.CHOP_NOTARY_PROFILE || "Chop"
 let identity
 if (signedRelease) {
@@ -70,7 +75,7 @@ try {
   execFileSync("bun", ["run", "build"], {
     cwd: root,
     stdio: "inherit",
-    env: { ...process.env, VITE_CONVEX_URL: chopCloud },
+    env: { ...process.env, VITE_CONVEX_URL: chopCloud ?? "" },
   })
   await mkdir(dir)
   for (const file of await readdir(root))
@@ -93,10 +98,11 @@ try {
     join(dir, "package.json"),
     JSON.stringify({
       name: "chop-desktop",
-      productName: "Chop",
+      productName: name,
       main: "main.cjs",
       version,
       signedRelease,
+      variant,
       chopCloud,
       dependencies,
     })
@@ -152,8 +158,8 @@ try {
     electronVersion: require("electron/package.json").version,
     icon: join(tmp, "Chop.icns"),
     overwrite: true,
-    name: "Chop",
-    appBundleId: "app.chop.desktop",
+    name,
+    appBundleId: bundleId,
     appVersion: version,
     extendInfo: { LSMinimumSystemVersion: "14.0" },
     ...(signedRelease && {
@@ -164,22 +170,25 @@ try {
     prune: false,
     asar: false,
   })
-  const app = join(folder, "Chop.app")
+  const app = join(folder, name + ".app")
   if (!signedRelease) run("codesign", ["--force", "--deep", "--sign", "-", app])
   run("codesign", ["--verify", "--deep", "--strict", app])
   if (signedRelease) {
     run("xcrun", ["stapler", "validate", app])
     run("spctl", ["--assess", "--type", "execute", "--verbose=2", app])
   }
-  const zip = join(out, signedRelease ? asset : "Chop-" + process.arch + ".zip")
+  const zip = join(
+    out,
+    signedRelease ? asset : archive + "-" + process.arch + ".zip"
+  )
   await rm(zip, { force: true })
   run("ditto", ["-c", "-k", "--keepParent", app, zip])
   const installer = signedRelease
     ? "Chop-mac-arm64.dmg"
-    : "Chop-" + process.arch + ".dmg"
+    : archive + "-" + process.arch + ".dmg"
   const dmg = join(out, installer)
   await rm(dmg, { force: true })
-  await buildInstaller(app, tmp, dmg)
+  await buildInstaller(app, tmp, dmg, name)
   if (signedRelease) {
     run("codesign", ["--sign", identity, "--timestamp", dmg])
     run("xcrun", [
@@ -213,7 +222,12 @@ try {
     dmg,
   ])
   try {
-    run("codesign", ["--verify", "--deep", "--strict", join(mount, "Chop.app")])
+    run("codesign", [
+      "--verify",
+      "--deep",
+      "--strict",
+      join(mount, name + ".app"),
+    ])
     run("test", ["-s", join(mount, ".DS_Store")])
     run("test", ["-s", join(mount, ".background.tiff")])
     if ((await readlink(join(mount, "Applications"))) !== "/Applications")

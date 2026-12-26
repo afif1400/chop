@@ -13,7 +13,7 @@ const y = 192
 
 // Finder supplies both icons and their labels. Leave room below each drop
 // target for localized names, the selection highlight and the alias badge.
-export async function installerArt(dir) {
+export async function installerArt(dir, name) {
   const photo = join(import.meta.dirname, "art/meadow.webp")
   const scene = await sharp(photo)
     .resize(2 * width, 2 * height)
@@ -36,8 +36,8 @@ export async function installerArt(dir) {
     <use xlink:href="#panel" fill="#fff" fill-opacity=".62" stroke="#fff" stroke-opacity=".9"/>
     <g transform="translate(284 ${y - 36}) scale(3)" fill="none" stroke="#375269" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">${arrow}</g>
     <g font-family="Helvetica Neue" text-anchor="middle" fill="#142f46">
-      <text x="320" y="55" font-size="30" font-weight="700" letter-spacing="-1">Install Chop</text>
-      <text x="320" y="82" font-size="15" font-weight="500">Drag Chop to Applications, then open it from there.</text>
+      <text x="320" y="55" font-size="30" font-weight="700" letter-spacing="-1">Install ${name}</text>
+      <text x="320" y="82" font-size="15" font-weight="500">Drag ${name} to Applications, then open it from there.</text>
     </g>
   </svg>`
   const png = new Resvg(svg).render().asPng()
@@ -47,11 +47,11 @@ export async function installerArt(dir) {
   return background
 }
 
-export async function buildInstaller(app, dir, dmg) {
+export async function buildInstaller(app, dir, dmg, name) {
   const spec = {
-    title: "Chop",
+    title: name,
     icon: join(dir, "Chop.icns"),
-    background: await installerArt(dir),
+    background: await installerArt(dir, name),
     "icon-size": 108,
     window: { position: { x: 240, y: 160 }, size: { width, height } },
     contents: [
@@ -64,7 +64,7 @@ export async function buildInstaller(app, dir, dmg) {
   // Write Finder metadata directly. No Apple Events or visible Finder windows.
   execFileSync(
     "uvx",
-    ["--from", "dmgbuild==1.6.7", "dmgbuild", "-s", settings, "Chop", dmg],
+    ["--from", "dmgbuild==1.6.7", "dmgbuild", "-s", settings, name, dmg],
     { stdio: "inherit" }
   )
 }
