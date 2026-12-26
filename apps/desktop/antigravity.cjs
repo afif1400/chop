@@ -122,6 +122,11 @@ function usageWindows(report, model) {
     .sort((a, b) => a.windowDurationMins - b.windowDurationMins)
 }
 
+// Antigravity times clips as a plain web page would, which hides every clip
+// after the first. HyperFrames runs an animation from its clip's data-start.
+const timing =
+  "Chop plays index.html with the HyperFrames runtime, not as a plain web page. The runtime shows each clip from its data-start for its data-duration, so never hide, show or schedule clips with CSS or scripts. It also runs a clip's CSS animations from that clip's data-start. Never repeat the start time in animation-delay. Use a delay only for a pause within the clip."
+
 const declinedByUser =
   "The user declined that request. Don't try it another way. Continue with the rest of the task, or say what you couldn't do."
 const declinedAutomatically =
@@ -144,6 +149,7 @@ function agy({
   finish,
   approve,
   usage,
+  interactive,
 }) {
   let sessionId
   let nextId = 0
@@ -385,7 +391,13 @@ function agy({
               cwd,
               additionalDirectories: roots,
               mcpServers: [],
-              _meta: { antigravity: { systemPrompt: { append: guidance } } },
+              _meta: {
+                antigravity: {
+                  systemPrompt: {
+                    append: interactive ? guidance + "\n\n" + timing : guidance,
+                  },
+                },
+              },
             },
             opened
           )

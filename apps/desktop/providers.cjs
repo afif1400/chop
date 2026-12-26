@@ -1065,6 +1065,7 @@ function launch({
     roots,
     readable,
     usage: interactive ? usage : undefined,
+    interactive,
     model,
     effort,
     mode,

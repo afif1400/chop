@@ -637,7 +637,11 @@ test("Antigravity starts a scoped session with the chosen model, effort and guid
   const { cwd, additionalDirectories, _meta } = agent.find("session/new").params
   assert.equal(cwd, "/Videos/Main")
   assert.deepEqual(additionalDirectories, roots)
-  assert.equal(_meta.antigravity.systemPrompt.append, "Edit videos")
+  // It also learns how the player times clips.
+  assert.match(
+    _meta.antigravity.systemPrompt.append,
+    /^Edit videos\n\n.*data-start.*animation-delay/
+  )
   assert.equal(agent.find("session/set_mode").params.modeId, "accept-edits")
   assert.equal(
     agent.updates.findLast((u) => u.resolvedModel).resolvedModel,
@@ -917,10 +921,18 @@ test("Antigravity plan usage comes from the chosen model's group", () => {
 })
 
 test("Antigravity one-off requests use temporary state and drop approval rules", async (t) => {
-  const agent = antigravity(t, { mode: "ask", interactive: false })
+  const agent = antigravity(t, {
+    mode: "ask",
+    interactive: false,
+    guidance: "Name this thread",
+  })
   const state = agent.args[agent.args.indexOf("--gemini-dir") + 1]
   assert(existsSync(state))
   agent.open()
+  assert.equal(
+    agent.find("session/new").params._meta.antigravity.systemPrompt.append,
+    "Name this thread"
+  )
   agent.say("Surf clips cut to the beat")
   agent.end(agent.find("session/prompt"))
   assert.equal((await agent.job.result).text, "Surf clips cut to the beat")
