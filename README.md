@@ -1,6 +1,6 @@
 # Chop
 
-A free, open source video editor for Mac. Drop in your footage, say what you want, and get back a finished cut you can still edit. Chop runs the Claude Code or Codex CLI you already have, on your Mac, with your own plan.
+A free, open source video editor for Mac. Drop in your footage, say what you want, and get back a finished cut you can still edit. Chop runs the Claude Code, Codex or Google Antigravity CLI you already have, on your Mac, with your own plan.
 
 [Download for Mac](https://trychop.dev) · [User guide](docs/guide.md) · [Report a bug](https://github.com/ReedG20/chop/issues/new/choose) · [Contribute](CONTRIBUTING.md)
 
@@ -17,7 +17,7 @@ A free, open source video editor for Mac. Drop in your footage, say what you wan
 
 On the welcome screen, choose **Open sample project** to add a six-second video to your library with editable layers, audio and a palette reference. You can try it without an agent or a Chop account.
 
-Choose **Set up Chop** to select Codex or Claude Code. Chop shows only the next step for your agent, either installing the CLI or signing in. You can skip setup, come back from **Help → Welcome to Chop**, or use **⌘K → Set up Chop** while working on a draft. Your agent needs a separate sign-in. Chop accounts are optional and only used for Community.
+Choose **Set up Chop** to select Codex, Claude Code or Antigravity. Chop shows only the next step for your agent, either installing the CLI or signing in. You can skip setup, come back from **Help → Welcome to Chop**, or use **⌘K → Set up Chop** while working on a draft. Your agent needs a separate sign-in. Chop accounts are optional and only used for Community.
 
 Chop includes the media tools for importing, editing and downloading clips. No Homebrew or separate Python installation is needed. The first MP4 export uses Google Chrome if available or downloads a private renderer. The first local transcription downloads the English speech model (488 MB). Both downloads are cached on this Mac.
 
@@ -33,6 +33,8 @@ bun run dev
 ```
 
 For a production build run `bun run build` and `bun run start`. Restart Electron after changing the main process or preload.
+
+Running from source uses a separate “Chop Dev” profile and the `~/Movies/Chop Dev` library, so it leaves an installed Chop alone. `bun run package:mac -- --dev-app` builds `Chop Dev.app` with its own ID, settings and library. It has no Community feed, export counts or updates.
 
 For development builds, HyperFrames can download its renderer on first export. For link downloads install yt-dlp or use `bun run --cwd apps/desktop setup:downloads` with uv and Python 3.11+. Some sites also require Node.js or restrict downloads.
 

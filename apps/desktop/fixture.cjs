@@ -16,6 +16,121 @@ let roots = process.argv.includes("--add-dir")
       process.argv.indexOf("--verbose")
     )
   : []
+// Antigravity speaks the Agent Client Protocol. These are the messages that
+// `agy acp` 1.6.4 sent for the same situations.
+let promptId
+const session = (update) =>
+  send({
+    jsonrpc: "2.0",
+    method: "session/update",
+    params: { sessionId: threadId, update },
+  })
+const says = (text, messageId) =>
+  session({
+    sessionUpdate: "agent_message_chunk",
+    messageId,
+    content: { type: "text", text },
+  })
+const command = (id, status, CommandLine) =>
+  session({
+    sessionUpdate: status === "in_progress" ? "tool_call" : "tool_call_update",
+    toolCallId: id,
+    name: "run_command",
+    kind: "execute",
+    status,
+    title: CommandLine,
+    rawInput: { CommandLine },
+  })
+function endTurn() {
+  send({ jsonrpc: "2.0", id: promptId, result: { stopReason: "end_turn" } })
+  promptId = undefined
+}
+function askPermission(CommandLine) {
+  send({
+    jsonrpc: "2.0",
+    id: "91",
+    method: "session/request_permission",
+    params: {
+      sessionId: threadId,
+      toolCall: {
+        toolCallId: "call-1",
+        name: "run_command",
+        kind: "execute",
+        status: "pending",
+        rawInput: { CommandLine },
+      },
+      options: [
+        { optionId: "allow", name: "Allow", kind: "allow_once" },
+        { optionId: "deny", name: "Deny", kind: "reject_once" },
+      ],
+    },
+  })
+}
+const agyModels = [
+  ["gemini-4-neon", "Gemini Neon"],
+  ["gemini-4-hydrogen", "Gemini Hydrogen"],
+  ["gemini-pro-orchestrator", "Orchestrator (Carbon)"],
+]
+const agyOptions = () => [
+  {
+    id: "model",
+    currentValue: model || "gemini-4-neon",
+    options: agyModels.map(([value, name]) => ({ value, name })),
+  },
+  ...(model === "gemini-pro-orchestrator"
+    ? []
+    : [
+        {
+          id: "thought_level",
+          currentValue: effort || "high",
+          options: ["low", "medium", "high", "xhigh"].map((value) => ({
+            value,
+            name: value,
+          })),
+        },
+      ]),
+]
+function acp({ id, method, params, result }) {
+  const reply = (result) => send({ jsonrpc: "2.0", id, result })
+  if (method === "initialize") reply({ protocolVersion: 1 })
+  if (method === "session/new" || method === "session/resume") {
+    roots = params.additionalDirectories
+    resumed = params.sessionId === threadId
+    reply({
+      sessionId: resumed ? undefined : threadId,
+      configOptions: agyOptions(),
+      modes: {
+        currentModeId: "default",
+        availableModes: ["default", "accept-edits", "auto", "plan"].map(
+          (id) => ({ id })
+        ),
+      },
+    })
+  }
+  if (method === "session/set_config_option") {
+    if (params.configId === "model") model = params.value
+    else effort = params.value
+    reply({ configOptions: agyOptions() })
+  }
+  if (method === "session/set_mode") reply({})
+  if (method === "session/prompt") {
+    const text = params.prompt[0].text
+    // A message sent mid-turn ends the first prompt and takes over from it.
+    const steered = promptId != null
+    if (steered) endTurn()
+    promptId = id
+    if (steered) return respond("steered")
+    session({ sessionUpdate: "usage_update", used: 13000, size: 1000000 })
+    respond(text)
+  }
+  if (id === "91" && result) {
+    if (afterPermission) return afterPermission()
+    if (result.outcome.optionId === "allow") return respond("answered")
+    // A declined tool ends the turn without a word.
+    command("call-1", "failed", "example")
+    endTurn()
+  }
+}
 function workspaceTest(text) {
   const fs = require("node:fs")
   const assert = require("node:assert/strict")
@@ -87,7 +202,17 @@ function workspaceTest(text) {
     const sections = text.endsWith("Parallel sections")
     assert.equal(roots.length, sections ? 0 : 2)
     const worker = (key, kind) => {
-      if (provider === "codex")
+      if (provider === "agy") {
+        if (kind === "started")
+          session({
+            sessionUpdate: "tool_call",
+            toolCallId: key,
+            name: "invoke_subagent",
+            kind: "other",
+            status: "completed",
+            rawInput: { Role: key, TypeName: "self" },
+          })
+      } else if (provider === "codex")
         send({
           method: "item/completed",
           params: {
@@ -149,11 +274,13 @@ function workspaceTest(text) {
         worker("end_card", "completed")
         respond("done")
       }
-      send({
-        id: 91,
-        method: "item/commandExecution/requestApproval",
-        params: { threadId, command: "Check both cuts" },
-      })
+      if (provider === "agy") askPermission("Check both cuts")
+      else
+        send({
+          id: 91,
+          method: "item/commandExecution/requestApproval",
+          params: { threadId, command: "Check both cuts" },
+        })
       return true
     }
     worker("opening", "completed")
@@ -288,6 +415,18 @@ function respond(text) {
                 " " +
                 effort
   if (text.endsWith("Steering test")) {
+    if (provider === "agy") {
+      says("I’ll adjust ", "step-1")
+      says("the captions.", "step-1")
+      session({
+        sessionUpdate: "plan",
+        entries: [
+          { content: "Check the source footage", status: "completed" },
+          { content: "Adjust caption timing", status: "in_progress" },
+        ],
+      })
+      return
+    }
     send({
       method: "item/agentMessage/delta",
       params: {
@@ -418,6 +557,12 @@ function respond(text) {
     }, 150)
     return
   }
+  if (provider === "agy" && text.endsWith("Permission test")) {
+    command("call-0", "in_progress", "ffprobe clip.mp4")
+    command("call-0", "completed", "ffprobe clip.mp4")
+    command("call-1", "in_progress", "ffmpeg -i clip.mp4 token=do-not-log")
+    return askPermission("example")
+  }
   if (text.endsWith("Permission test")) {
     for (const [id, command] of [
       "ffprobe clip.mp4",
@@ -478,7 +623,11 @@ function respond(text) {
       })
     return
   }
-  if (provider === "codex") {
+  if (provider === "agy") {
+    says(answer.slice(0, 12), "step-9")
+    says(answer.slice(12), "step-9")
+    endTurn()
+  } else if (provider === "codex") {
     send({
       method: "item/agentMessage/delta",
       params: { threadId, itemId: "m", delta: answer },
@@ -518,7 +667,35 @@ function respond(text) {
     })
   }
 }
+if (provider === "agy" && process.argv[3] === "usage") {
+  const bucket = (window, remaining_fraction, hours) => ({
+    window,
+    remaining_fraction,
+    reset_time: new Date(Date.now() + hours * 3600000).toISOString(),
+  })
+  send({
+    command: {
+      data: {
+        groups: [
+          {
+            name: "Gemini Models",
+            description:
+              "Models within this group: Gemini Neon, Gemini Hydrogen, Orchestrator (Carbon)",
+            buckets: [bucket("weekly", 0.9, 90), bucket("5h", 0.75, 2)],
+          },
+          {
+            name: "Claude and GPT models",
+            description: "Models within this group: Claude Opus 5.5",
+            buckets: [bucket("weekly", 1, 90)],
+          },
+        ],
+      },
+    },
+  })
+  process.exit()
+}
 createInterface({ input: process.stdin }).on("line", (line) => {
+  if (provider === "agy") return acp(JSON.parse(line))
   const { id, method, params, type, message } = JSON.parse(line)
   if (id === 92 && JSON.parse(line).result.answers.style.answers[0] === "Pop")
     respond("answered")

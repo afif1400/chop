@@ -1,6 +1,11 @@
 const { app, BrowserWindow, Menu, nativeTheme, ipcMain } = require("electron")
 const { join } = require("node:path")
-app.setName("Chop")
+const { appVariant } = require("./variant.cjs")
+const { name, variant } = appVariant(app)
+app.setName(name)
+// The lock belongs to the profile, so choose the profile first.
+if (variant && !app.commandLine.hasSwitch("user-data-dir"))
+  app.setPath("userData", join(app.getPath("appData"), name))
 // Chop has no asar archive of its own. Treat one inside a folder someone
 // attaches as the plain file it is, or copying that folder fails.
 process.noAsar = true
@@ -221,7 +226,7 @@ app.whenReady().then(() => {
     Menu.setApplicationMenu(
       Menu.buildFromTemplate([
         {
-          label: "Chop",
+          label: name,
           submenu: [
             { role: "about" },
             require("./updates.cjs").updates(

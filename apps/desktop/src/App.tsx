@@ -22,6 +22,8 @@ import {
   hydrate,
   persist,
   deliver,
+  isProvider,
+  providers,
   type InputMode,
   type QueueAction,
   type Provider,
@@ -552,7 +554,8 @@ function Workspace({
       .tools()
       .then((t) => {
         setTools(t)
-        if (!t.Codex && t["Claude Code"]) setDetected("claude")
+        const installed = providers.find((p) => t[names[p]])
+        if (installed) setDetected(installed)
       })
       .catch(() => setTools({}))
   }, [])
@@ -703,8 +706,7 @@ function Workspace({
         defaults.reasoning.pick(value)
         break
       case "provider":
-        if (value === "codex" || value === "claude")
-          defaults.pickProvider(value)
+        if (isProvider(value)) defaults.pickProvider(value)
         break
       case "reload":
         location.reload()
@@ -1073,7 +1075,7 @@ function Workspace({
       if (video || creating) pickProvider(next)
       if (firstRun || (!video && !creating)) defaults.pickProvider(next)
     },
-    agent: names[video || creating ? provider : defaults.provider],
+    agent: video || creating ? provider : defaults.provider,
     useDefault: firstRun || (!video && !creating),
     locked: active(page),
     hasComposer: !!video || creating,
@@ -3130,7 +3132,7 @@ function Workspace({
                           />
                         )}
                     </StyleIdeas>
-                    {conversation.at(-1)?.provider &&
+                    {isProvider(conversation.at(-1)?.provider) &&
                       conversation.at(-1)?.provider !== provider && (
                         <small className="handoff">
                           {names[provider]} will receive this thread and its

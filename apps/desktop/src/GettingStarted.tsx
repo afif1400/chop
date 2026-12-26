@@ -6,6 +6,7 @@ import {
   ChatGptIcon,
   ClaudeIcon,
   Copy01Icon,
+  GoogleGeminiIcon,
   RefreshIcon,
   Tick02Icon,
   Film01Icon,
@@ -13,14 +14,36 @@ import {
 import appIcon from "../art/chop.png"
 import { Icon } from "./Icon"
 import { WorkspacePage } from "./WorkspacePage"
-import type { Provider } from "./library"
+import { names } from "./Agent"
+import { providers, type Provider } from "./library"
 import "./getting-started.css"
+
+const agents = {
+  codex: {
+    icon: ChatGptIcon,
+    guide: "https://developers.openai.com/codex/cli/",
+    install: "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+    login: "codex login",
+  },
+  claude: {
+    icon: ClaudeIcon,
+    guide: "https://code.claude.com/docs/en/quickstart",
+    install: "curl -fsSL https://claude.ai/install.sh | bash",
+    login: "claude auth login",
+  },
+  agy: {
+    icon: GoogleGeminiIcon,
+    guide: "https://antigravity.google/docs/cli/install",
+    install: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+    login: "agy login",
+  },
+}
 
 type Setup = {
   sample: () => Promise<void>
   tools: Record<string, boolean>
   refresh: () => Promise<void>
-  agent: string
+  agent: Provider
   choose: (agent: Provider) => void
   useDefault: boolean
   locked: boolean
@@ -94,7 +117,15 @@ function Readiness({ ready, label }: { ready: boolean; label: string }) {
 }
 
 function ToolSetup({
-  setup: { tools, agent, choose, refresh, useDefault, locked, hasComposer },
+  setup: {
+    tools,
+    agent: provider,
+    choose,
+    refresh,
+    useDefault,
+    locked,
+    hasComposer,
+  },
   close,
   firstRun,
 }: {
@@ -108,9 +139,10 @@ function ToolSetup({
     status: string
   }>()
   const [checking, setChecking] = useState("")
+  const agent = names[provider]
+  const { guide, install, login } = agents[provider]
   const installed = !!tools[agent]
   const loaded = Object.keys(tools).length > 0
-  const codex = agent === "Codex"
   const status = !loaded
     ? "Checking…"
     : !installed
@@ -154,50 +186,28 @@ function ToolSetup({
         asking. Limit this in Settings → Agents.
       </p>
       <div className="agent-tabs" role="group" aria-label="Editing agent">
-        <button
-          disabled={locked}
-          aria-pressed={codex}
-          onClick={() => choose("codex")}
-        >
-          <Icon icon={ChatGptIcon} size={19} />
-          Codex
-        </button>
-        <button
-          disabled={locked}
-          aria-pressed={!codex}
-          onClick={() => choose("claude")}
-        >
-          <Icon icon={ClaudeIcon} size={19} />
-          Claude Code
-        </button>
+        {providers.map((p) => (
+          <button
+            key={p}
+            data-agent={p}
+            disabled={locked}
+            aria-pressed={p === provider}
+            onClick={() => choose(p)}
+          >
+            <Icon icon={agents[p].icon} size={19} />
+            {names[p]}
+          </button>
+        ))}
       </div>
       <section>
         <div className="guide-row">
-          <GuideLink
-            href={
-              codex
-                ? "https://developers.openai.com/codex/cli/"
-                : "https://code.claude.com/docs/en/quickstart"
-            }
-          >
-            {agent + " CLI"}
-          </GuideLink>
+          <GuideLink href={guide}>{agent + " CLI"}</GuideLink>
           <Readiness ready={signedIn} label={status} />
         </div>
         {needsLogin && (
           <div className="guide-steps" key={agent}>
             <TerminalHint installed={installed} />
-            <Command
-              value={
-                installed
-                  ? codex
-                    ? "codex login"
-                    : "claude auth login"
-                  : codex
-                    ? "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
-                    : "curl -fsSL https://claude.ai/install.sh | bash"
-              }
-            />
+            <Command value={installed ? login : install} />
             <p>Return here when you’re done. Chop will check again.</p>
           </div>
         )}

@@ -160,7 +160,7 @@ function register(testing, shareExports) {
   const config = join(app.getPath("userData"), "library.json")
   const fallback = testing
     ? join(app.getPath("userData"), "Test Library")
-    : join(app.getPath("videos"), "Chop")
+    : join(app.getPath("videos"), app.getName())
   let library,
     queue = Promise.resolve()
   function enqueue(task) {
@@ -319,16 +319,37 @@ function register(testing, shareExports) {
             defaultEffort: "",
           })),
         ],
+        agyModels: [
+          ["gemini-4-neon", "Gemini Neon"],
+          ["gemini-4-hydrogen", "Gemini Hydrogen"],
+          ["gemini-pro-orchestrator", "Orchestrator (Carbon)", []],
+        ].map(([slug, label, levels = ["low", "medium", "high", "xhigh"]]) => ({
+          slug,
+          label,
+          levels,
+        })),
         codex: { model: "fixture-model", effort: "high" },
         claude: { model: "", effort: "" },
+        agy: { model: "", effort: "" },
       }
-    const { modelSettings, claudeModels } = require("./model-settings.cjs")
+    const {
+      modelSettings,
+      claudeModels,
+      agyModels,
+      agyDefault,
+    } = require("./model-settings.cjs")
     const home = app.getPath("home")
-    const [settings, claude] = await Promise.all([
+    const [settings, claude, agy] = await Promise.all([
       modelSettings(home),
       claudeModels(home),
+      agyModels(home),
     ])
-    return { ...settings, claudeModels: claude }
+    return {
+      ...settings,
+      claudeModels: claude,
+      agyModels: agy,
+      agy: await agyDefault(home, agy),
+    }
   }
   // Asking the CLI can take a moment. Don't hold up saves behind it.
   handle("models", models, true)
@@ -410,36 +431,37 @@ function register(testing, shareExports) {
     )
     return video
   })
+  const signIn = new Map([
+    ["Codex", ["codex", ["login", "status"]]],
+    ["Claude Code", ["claude", ["auth", "status", "--json"]]],
+    // This prints the account's email. Only its exit code is used.
+    ["Antigravity", ["agy", ["login", "--status"]]],
+  ])
   ipcMain.handle("chop:authStatus", async (event, agent) => {
-    if (
-      event.senderFrame !== event.sender.mainFrame ||
-      !["Codex", "Claude Code"].includes(agent)
-    )
+    if (event.senderFrame !== event.sender.mainFrame || !signIn.has(agent))
       return "Unavailable"
     if (testing) return "Signed in"
-    const codex = agent === "Codex"
+    const [command, args] = signIn.get(agent)
     try {
       const { stdout } = await require("node:util").promisify(
         require("node:child_process").execFile
-      )(
-        codex ? "codex" : "claude",
-        codex ? ["login", "status"] : ["auth", "status", "--json"],
-        {
-          cwd: app.getPath("home"),
-          timeout: 7000,
-          env: {
-            ...process.env,
-            PATH: [
-              process.env.PATH,
-              join(app.getPath("home"), ".local/bin"),
-              join(app.getPath("home"), ".bun/bin"),
-              "/opt/homebrew/bin",
-              "/usr/local/bin",
-            ].join(":"),
-          },
-        }
-      )
-      return codex || JSON.parse(stdout).loggedIn ? "Signed in" : "Sign in"
+      )(command, args, {
+        cwd: app.getPath("home"),
+        timeout: 7000,
+        env: {
+          ...process.env,
+          PATH: [
+            process.env.PATH,
+            join(app.getPath("home"), ".local/bin"),
+            join(app.getPath("home"), ".bun/bin"),
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+          ].join(":"),
+        },
+      })
+      return command !== "claude" || JSON.parse(stdout).loggedIn
+        ? "Signed in"
+        : "Sign in"
     } catch (e) {
       return e.code === 1 ? "Sign in" : "Check in Terminal"
     }
@@ -457,6 +479,7 @@ function register(testing, shareExports) {
     return {
       Codex: has("codex"),
       "Claude Code": has("claude"),
+      Antigravity: has("agy"),
       Whisper: has("whisper-cli"),
       FFmpeg: has("ffmpeg"),
       FFprobe: has("ffprobe"),

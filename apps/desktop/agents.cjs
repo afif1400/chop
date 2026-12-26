@@ -9,7 +9,7 @@ const {
   proposedVideos,
   monitor,
 } = require("./agent-workspace.cjs")
-const { launch } = require("./providers.cjs")
+const { launch, providers } = require("./providers.cjs")
 const { prepareStyles } = require("./suggestions.cjs")
 const {
   atomic,
@@ -338,6 +338,12 @@ function agents(handle, getLibrary, testing) {
           manual
         )
         if (job.cancelled) throw Error("Stopped")
+        // Attaching a folder grants reading it. A saved library can’t grant
+        // itself access, so after a restart the agent asks.
+        const attached = sent
+          .flatMap((m) => m.assets)
+          .filter((a) => library.links.has(a.linked))
+          .map((a) => a.linked)
         const request = {
           writableRoots,
           provider,
@@ -359,19 +365,13 @@ function agents(handle, getLibrary, testing) {
             provider === "claude"
               ? [
                   ...(allowed.get(thread.id) ?? []),
-                  // Attaching a folder grants reading it. A saved library
-                  // can’t grant itself access, so after a restart, and for
-                  // characters rules can’t express, the agent asks.
-                  ...sent
-                    .flatMap((m) => m.assets)
-                    .filter(
-                      (a) =>
-                        library.links.has(a.linked) &&
-                        !/[()*?[\]{}!\\]/.test(a.linked)
-                    )
-                    .map((a) => "Read(/" + a.linked + "/**)"),
+                  // The agent also asks for characters rules can’t express.
+                  ...attached
+                    .filter((folder) => !/[()*?[\]{}!\\]/.test(folder))
+                    .map((folder) => "Read(/" + folder + "/**)"),
                 ]
               : [],
+          readable: attached,
         }
         job.process = launch(request)
         update({ inputId: randomUUID() })
@@ -572,6 +572,8 @@ function agents(handle, getLibrary, testing) {
         provider === "claude"
           ? ["low", "medium", "high", "xhigh", "max"]
           : [
+              // Codex and Antigravity. Antigravity ignores levels that the
+              // chosen model doesn’t offer.
               "none",
               "minimal",
               "low",
@@ -595,7 +597,7 @@ function agents(handle, getLibrary, testing) {
       const record = library.records.get(id)
       const thread = record && threadFor(record.video, threadId)
       if (
-        !["codex", "claude"].includes(provider) ||
+        !providers.includes(provider) ||
         !thread?.messages.length ||
         jobs.has(id) ||
         thread.messages.at(-1)?.role === "assistant"

@@ -35,6 +35,7 @@ import {
 } from "./prompt"
 import { Media } from "./Composer"
 import { webAddress } from "./links"
+import { names } from "./Agent"
 import { type PreviewAgent, type StyleSuggestion } from "./library"
 import { CaptionPreview, illustrate, StylePreview } from "./StylePreview"
 import "./styles.css"
@@ -578,7 +579,7 @@ function StyleEditor({
     visuals.some((a) => a.id === cover)
       ? cover
       : "none"
-  const agentName = agent.provider === "codex" ? "Codex" : "Claude Code"
+  const agentName = names[agent.provider]
   const [choosingPreview, setChoosingPreview] = useState(false)
   const previewChoices = [
     { id: "none", label: "Icon only" },

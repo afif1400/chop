@@ -510,8 +510,117 @@ test("Claude aliases resolve to the versions the CLI reports", async (t) => {
   )
 })
 
+test("Antigravity efforts group into one model with its saved default", async (t) => {
+  const {
+    parseAgyModels,
+    agyModels,
+    agyDefault,
+  } = require("./model-settings.cjs")
+  const root = await fs.mkdtemp(join(tmpdir(), "chop-agy-"))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const output = [
+    "Fetching available models...",
+    "gemini-4-neon-high\tGemini Neon (High)",
+    "gemini-4-neon-xhigh\tGemini Neon (XHigh)",
+    "gemini-4-neon-low\tGemini Neon (Low)",
+    "gemini-4-neon-low\tGemini Neon (Low)",
+    "gemini-pro-orchestrator-neon\tOrchestrator (Neon)",
+    "gemini-pro-orchestrator\tOrchestrator (Carbon)",
+    "claude-opus-5-5-max\tClaude Opus 5.5 (Max)\r",
+    "claude-opus-5-5-none\tClaude Opus 5.5 (None)",
+    "mismatch-low\tMismatch (High)",
+    "unlabelled-low\tUnlabelled",
+    "",
+    "no-label\t",
+    "\tNo slug",
+    "--flag\tFlag (Low)",
+    "two words\tTwo words",
+  ].join("\n")
+  const models = [
+    {
+      slug: "gemini-4-neon",
+      label: "Gemini Neon",
+      levels: ["low", "high", "xhigh"],
+    },
+    {
+      slug: "gemini-pro-orchestrator-neon",
+      label: "Orchestrator (Neon)",
+      levels: [],
+    },
+    {
+      slug: "gemini-pro-orchestrator",
+      label: "Orchestrator (Carbon)",
+      levels: [],
+    },
+    {
+      slug: "claude-opus-5-5",
+      label: "Claude Opus 5.5",
+      levels: ["none", "max"],
+    },
+    { slug: "mismatch-low", label: "Mismatch (High)", levels: [] },
+    { slug: "unlabelled-low", label: "Unlabelled", levels: [] },
+  ]
+  assert.deepEqual(parseAgyModels(output), models)
+  assert.deepEqual(parseAgyModels(""), [])
+
+  const env = { PATH: root + ":/bin:/usr/bin" }
+  const install = async (script) => {
+    // A new real path stands in for an updated CLI.
+    const file = join(root, "agy-" + randomUUID())
+    await fs.writeFile(file, "#!/bin/sh\n" + script, { mode: 0o755 })
+    await fs.rm(join(root, "agy"), { force: true })
+    await fs.symlink(file, join(root, "agy"))
+  }
+  await fs.writeFile(join(root, "models.txt"), output)
+  await install('[ "$1" = models ] && cat "' + join(root, "models.txt") + '"\n')
+  assert.deepEqual(await agyModels(root, env), models)
+  await install("echo 'gemini-4-neon-low\tGemini Neon (Low)'\nexit 1\n")
+  assert.deepEqual(await agyModels(root, env), [])
+
+  const none = { model: "", effort: "" }
+  assert.deepEqual(await agyDefault(root, models), none)
+  const settings = join(root, ".gemini/antigravity-cli")
+  await fs.mkdir(settings, { recursive: true })
+  for (const [model, expected] of [
+    ["Gemini Neon (High)", { model: "gemini-4-neon", effort: "high" }],
+    ["Orchestrator (Neon)", { ...none, model: "gemini-pro-orchestrator-neon" }],
+    ["Gemini Neon (Medium)", none],
+    ["Retired (High)", none],
+    [{ private: true }, none],
+  ]) {
+    await fs.writeFile(
+      join(settings, "settings.json"),
+      JSON.stringify({ model })
+    )
+    assert.deepEqual(await agyDefault(root, models), expected)
+  }
+  await fs.writeFile(join(settings, "settings.json"), "invalid")
+  assert.deepEqual(await agyDefault(root, models), none)
+})
+
+test("source builds and dev packages never share the installed app's identity", () => {
+  const { appVariant, packageVariant } = require("./variant.cjs")
+  const packaged = { isPackaged: true }
+  const source = appVariant({ isPackaged: false })
+  assert.equal(source.name, "Chop Dev")
+  assert.equal(appVariant(packaged, { variant: "dev" }), source)
+  assert.equal(appVariant(packaged, {}).name, "Chop")
+  assert.deepEqual(packageVariant([]), {
+    name: "Chop",
+    bundleId: "app.chop.desktop",
+    archive: "Chop",
+  })
+  assert.equal(packageVariant(["--release"]), packageVariant([]))
+  // The package records the same marker the app looks for when it opens.
+  const dev = packageVariant(["--", "--dev-app"])
+  assert.equal(dev.bundleId, "app.chop.dev")
+  assert.equal(dev.archive, "Chop-Dev")
+  assert.equal(appVariant(packaged, { variant: dev.variant }), dev)
+  assert.throws(() => packageVariant(["--release", "--dev-app"]), /release/)
+})
+
 test("generated titles keep the folder and never replace a chosen name", async (t) => {
-  const { titleFrom, fastModel } = require("./titles.cjs")
+  const { titleFrom, fastModel, titleModel } = require("./titles.cjs")
   const root = await fs.mkdtemp(join(tmpdir(), "chop-titles-"))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   const library = await new Projects(root).open()
@@ -575,6 +684,23 @@ test("generated titles keep the folder and never replace a chosen name", async (
     ),
     "gpt-6-luna"
   )
+  const agy = (...models) => ({
+    agyModels: models.map(([slug, ...levels]) => ({ slug, levels })),
+  })
+  const helium = ["gemini-helium", "medium"]
+  assert.deepEqual(
+    titleModel("agy", agy(helium, ["gemini-4-hydrogen", "low", "high"])),
+    { model: "gemini-4-hydrogen", effort: "low" }
+  )
+  assert.deepEqual(titleModel("agy", agy(["gemini-4-neon", "low"], helium)), {
+    model: "gemini-helium",
+    effort: "",
+  })
+  assert.deepEqual(titleModel("agy", agy(["gemini-4-neon", "low"])), {
+    model: "",
+    effort: "",
+  })
+  assert.deepEqual(titleModel("claude", {}), { model: "haiku", effort: "low" })
 })
 
 test("derived footage survives replacement, variation, and reopening", async (t) => {
