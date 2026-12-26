@@ -26,7 +26,10 @@ export type MenuItem = {
   enabled?: boolean
   children?: MenuItem[]
 }
-export type Provider = "codex" | "claude"
+export const providers = ["codex", "claude", "agy"] as const
+export type Provider = (typeof providers)[number]
+export const isProvider = (value: unknown): value is Provider =>
+  providers.includes(value as Provider)
 export type StyleSuggestion = Style & {
   operation: "create" | "update" | "remove"
   requestedName?: string
@@ -49,6 +52,7 @@ export type ModelSettings = Record<
     older: boolean
     levels: string[]
   }[]
+  agyModels?: { slug: string; label: string; levels: string[] }[]
 }
 export type PlanLimit = { label: string; used: number; resetsAt?: number }
 export type InputMode = "steer" | "queue"

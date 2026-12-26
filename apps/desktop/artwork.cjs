@@ -3,7 +3,7 @@ const fs = require("node:fs/promises")
 const { join } = require("node:path")
 const { createHash } = require("node:crypto")
 const { styles } = require("./resources.cjs")
-const { launch } = require("./providers.cjs")
+const { launch, providers } = require("./providers.cjs")
 const { clone, atomic } = require("./projects.cjs")
 
 const guidance =
@@ -19,7 +19,7 @@ function registerArtwork(handle, getLibrary, testing) {
       if (
         event.senderFrame !== event.sender.mainFrame ||
         active.has(id) ||
-        !["codex", "claude"].includes(provider) ||
+        !providers.includes(provider) ||
         !/^([a-z0-9][a-z0-9._:/-]{0,119})?$/i.test(model) ||
         !/^[a-z]{0,12}$/.test(effort)
       )

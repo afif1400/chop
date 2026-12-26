@@ -1,4 +1,4 @@
-const { spawn } = require("node:child_process")
+const { execFile, spawn } = require("node:child_process")
 const { readFile, realpath } = require("node:fs/promises")
 const { tmpdir } = require("node:os")
 const { join } = require("node:path")
@@ -118,9 +118,68 @@ function handshake(command, env) {
   })
 }
 
-let known
+// Antigravity lists every effort as its own model. Offer them as one model
+// with levels, but only when the slug and the label agree on the level.
+const efforts = ["none", "low", "medium", "high", "xhigh", "max"]
+function splitLabel(text) {
+  const [, label, level] = /^(.+?)\s*\(([a-z]+)\)$/i.exec(text) || []
+  const effort = level?.toLowerCase()
+  return efforts.includes(effort) ? { label, effort } : { label: text }
+}
+function parseAgyModels(text) {
+  const models = new Map()
+  for (const line of text.split("\n")) {
+    const [id, name] = line.split("\t").map((part) => part.trim())
+    if (!name || !/^[a-z0-9][a-z0-9._:/-]{0,119}$/i.test(id)) continue
+    const { label, effort } = splitLabel(name)
+    const grouped = effort && id.endsWith("-" + effort)
+    const slug = grouped ? id.slice(0, -effort.length - 1) : id
+    const model = models.get(slug) || {
+      slug,
+      label: grouped ? label : name,
+      levels: [],
+    }
+    if (grouped && !model.levels.includes(effort)) model.levels.push(effort)
+    models.set(slug, model)
+  }
+  for (const { levels } of models.values())
+    levels.sort((a, b) => efforts.indexOf(a) - efforts.indexOf(b))
+  return [...models.values()]
+}
+exports.parseAgyModels = parseAgyModels
+
+// The CLI saves the default by its label, such as "Gemini Neon (High)".
+exports.agyDefault = async function agyDefault(home, models) {
+  const settings = await load(
+    join(home, ".gemini/antigravity-cli/settings.json")
+  )
+  const name = setting(settings.model)
+  const exact = models.find((m) => !m.levels.length && m.label === name)
+  if (exact) return { model: exact.slug, effort: "" }
+  const { label, effort } = splitLabel(name)
+  const model = models.find(
+    (m) => m.label === label && m.levels.includes(effort)
+  )
+  return model ? { model: model.slug, effort } : { model: "", effort: "" }
+}
+
+// Listing models doesn't send a prompt or use the plan.
+function listAgy(command, env) {
+  return new Promise((resolve) => {
+    const child = execFile(
+      command,
+      ["models"],
+      { cwd: tmpdir(), env, timeout: 10000, killSignal: "SIGKILL" },
+      (error, stdout) => resolve(error ? [] : parseAgyModels(stdout))
+    )
+    child.stdin?.on("error", () => {})
+    child.stdin?.end()
+  })
+}
+
+const known = new Map()
 // Updating the CLI changes its real path, which refreshes the list at once.
-exports.claudeModels = async function claudeModels(home, env = process.env) {
+async function cached(name, home, env, list) {
   const path = [
     env.PATH,
     join(home, ".local/bin"),
@@ -130,21 +189,27 @@ exports.claudeModels = async function claudeModels(home, env = process.env) {
   ].join(":")
   let command
   for (const folder of path.split(":")) {
-    command = await realpath(join(folder, "claude")).catch(() => undefined)
+    command = await realpath(join(folder, name)).catch(() => undefined)
     if (command) break
   }
   if (!command) return []
   const now = Date.now()
-  if (known?.command !== command || now - known.time > 3600000) {
+  let entry = known.get(name)
+  if (entry?.command !== command || now - entry.time > 3600000) {
     const childEnv = { ...env, PATH: path }
     delete childEnv.ELECTRON_RUN_AS_NODE
     delete childEnv.CLAUDECODE
-    const entry = { command, time: now, models: handshake(command, childEnv) }
-    known = entry
+    const fresh = { command, time: now, models: list(command, childEnv) }
+    entry = fresh
+    known.set(name, fresh)
     // Retry soon if the CLI was busy updating or signed out.
-    void entry.models.then((models) => {
-      if (!models.length) entry.time = now - 3600000 + 60000
+    void fresh.models.then((models) => {
+      if (!models.length) fresh.time = now - 3600000 + 60000
     })
   }
-  return known.models
+  return entry.models
 }
+exports.claudeModels = (home, env = process.env) =>
+  cached("claude", home, env, handshake)
+exports.agyModels = (home, env = process.env) =>
+  cached("agy", home, env, listAgy)

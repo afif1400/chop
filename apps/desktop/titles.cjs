@@ -1,7 +1,7 @@
 const { app, BrowserWindow, ipcMain } = require("electron")
 const fs = require("node:fs/promises")
 const { join } = require("node:path")
-const { launch } = require("./providers.cjs")
+const { launch, providers } = require("./providers.cjs")
 const { threadFor } = require("./agent-workspace.cjs")
 
 const guidance =
@@ -46,14 +46,28 @@ const promptFor = (thread) =>
 
 // Naming a thread is a small job. Use the fastest model the CLI offers and
 // fall back to the CLI's own default when none is recognizable.
-function fastModel(provider, codexModels) {
+function fastModel(provider, models) {
   if (provider === "claude") return "haiku"
+  if (provider === "agy")
+    return (
+      ["hydrogen", "helium"]
+        .map((name) => models.find((m) => m.slug.includes(name))?.slug)
+        .find(Boolean) || ""
+    )
   return (
-    codexModels
+    models
       .map((m) => m.slug)
       .filter((slug) => /^gpt-.*-(?:luna|mini|nano)$/.test(slug))
       .sort((a, b) => b.localeCompare(a, "en", { numeric: true }))[0] || ""
   )
+}
+
+function titleModel(provider, { models = [], agyModels = [] }) {
+  if (provider !== "agy")
+    return { model: fastModel(provider, models), effort: "low" }
+  const model = fastModel(provider, agyModels)
+  const levels = agyModels.find((m) => m.slug === model)?.levels
+  return { model, effort: levels?.includes("low") ? "low" : "" }
 }
 
 function registerTitles({ enqueue, getLibrary, models, testing }) {
@@ -67,7 +81,7 @@ function registerTitles({ enqueue, getLibrary, models, testing }) {
     if (
       event.senderFrame !== event.sender.mainFrame ||
       !source?.messages.length ||
-      !["codex", "claude"].includes(provider) ||
+      !providers.includes(provider) ||
       active.has(threadId)
     )
       return false
@@ -83,8 +97,8 @@ function registerTitles({ enqueue, getLibrary, models, testing }) {
         mode: "ask",
         interactive: false,
         light: true,
-        model: testing ? "" : fastModel(provider, (await models()).models),
-        effort: "low",
+        ...titleModel(provider, testing ? {} : await models()),
+        ...(testing && { model: "" }),
         testing,
         cwd,
         guidance,
@@ -115,4 +129,10 @@ function registerTitles({ enqueue, getLibrary, models, testing }) {
     }
   })
 }
-module.exports = { registerTitles, titleFrom, promptFor, fastModel }
+module.exports = {
+  registerTitles,
+  titleFrom,
+  promptFor,
+  fastModel,
+  titleModel,
+}
